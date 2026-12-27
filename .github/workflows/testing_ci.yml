@@ -8,12 +8,17 @@ on:
       - main
     paths:
       - "Dockerfile.test"
+      - "scripts/**"
       - ".github/workflows/testing_ci.yml"
   pull_request:
     paths:
       - "Dockerfile.test"
+      - "scripts/**"
       - ".github/workflows/testing_ci.yml"
   workflow_dispatch:
+  schedule:
+    # Refreshes Clang trunk and the Clang release branches.
+    - cron: '0 6 * * 4'
 
 env:
   REGISTRY: ghcr.io
@@ -26,8 +31,6 @@ permissions:
 jobs:
   build-amd64:
     runs-on: ubuntu-latest
-    env:
-      BASE_IMAGE: gentoo/stage3:amd64-nomultilib-openrc
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +42,9 @@ jobs:
             compiler-version: 15.3.0
             tags: [15.3.0, 15]
           - kind: gcc
+            compiler-version: 14.4.0
+            tags: [14.4.0, 14]
+          - kind: gcc
             compiler-version: 13.5.0
             tags: [13.5.0, 13]
           - kind: gcc
@@ -48,22 +54,36 @@ jobs:
             compiler-version: 11.5.0
             tags: [11.5.0, 11]
           - kind: clang
-            compiler-version: 22.1.8
+            compiler-version: trunk
+            libstdcxx-version: 16
+            tags: [trunk]
+          - kind: clang
+            compiler-version: 23
+            libstdcxx-version: 16
+            tags: [23, latest]
+          - kind: clang
+            compiler-version: 22
+            libstdcxx-version: 16
             tags: [22.1.8, 22]
           - kind: clang
-            compiler-version: 21.1.8
+            compiler-version: 21
+            libstdcxx-version: 16
             tags: [21.1.8, 21]
           - kind: clang
-            compiler-version: 20.1.8
+            compiler-version: 20
+            libstdcxx-version: 16
             tags: [20.1.8, 20]
           - kind: clang
-            compiler-version: 19.1.7-r1
+            compiler-version: 19
+            libstdcxx-version: 16
             tags: [19.1.7, 19]
           - kind: clang
-            compiler-version: 18.1.8-r7
+            compiler-version: 18
+            libstdcxx-version: 14
             tags: [18.1.8, 18]
           - kind: clang
-            compiler-version: 17.0.6-r1
+            compiler-version: 17
+            libstdcxx-version: 13
             tags: [17.0.6, 17]
     name: "${{ matrix.compilers.kind }}-${{ matrix.compilers.compiler-version }} (amd64)"
     steps:
@@ -82,10 +102,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           build-args: |
-            BASE_IMAGE=${{ env.BASE_IMAGE }}
-            compiler_kind=${{ matrix.compilers.kind }}
             compiler_version=${{ matrix.compilers.compiler-version }}
+            libstdcxx_version=${{ matrix.compilers.libstdcxx-version }}
           file: Dockerfile.test
+          target: ${{ matrix.compilers.kind }}
           platforms: linux/amd64
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.DEBUG_NAME }}:${{ matrix.compilers.kind }}-${{ matrix.compilers.compiler-version }}-${{ github.run_id }}-amd64
@@ -97,10 +117,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           build-args: |
-            BASE_IMAGE=${{ env.BASE_IMAGE }}
-            compiler_kind=${{ matrix.compilers.kind }}
             compiler_version=${{ matrix.compilers.compiler-version }}
+            libstdcxx_version=${{ matrix.compilers.libstdcxx-version }}
           file: Dockerfile.test
+          target: ${{ matrix.compilers.kind }}
           platforms: linux/amd64
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.DEPLOY_NAME_PREFIX }}-${{ matrix.compilers.kind }},push-by-digest=true,name-canonical=true,push=true
           # https://github.com/docker/build-push-action/issues/894
@@ -118,8 +138,6 @@ jobs:
 
   build-arm64:
     runs-on: ubuntu-24.04-arm
-    env:
-      BASE_IMAGE: gentoo/stage3:arm64-openrc
     strategy:
       fail-fast: false
       matrix:
@@ -131,6 +149,9 @@ jobs:
             compiler-version: 15.3.0
             tags: [15.3.0, 15]
           - kind: gcc
+            compiler-version: 14.4.0
+            tags: [14.4.0, 14]
+          - kind: gcc
             compiler-version: 13.5.0
             tags: [13.5.0, 13]
           - kind: gcc
@@ -140,22 +161,36 @@ jobs:
             compiler-version: 11.5.0
             tags: [11.5.0, 11]
           - kind: clang
-            compiler-version: 22.1.8
+            compiler-version: trunk
+            libstdcxx-version: 16
+            tags: [trunk]
+          - kind: clang
+            compiler-version: 23
+            libstdcxx-version: 16
+            tags: [23, latest]
+          - kind: clang
+            compiler-version: 22
+            libstdcxx-version: 16
             tags: [22.1.8, 22]
           - kind: clang
-            compiler-version: 21.1.8
+            compiler-version: 21
+            libstdcxx-version: 16
             tags: [21.1.8, 21]
           - kind: clang
-            compiler-version: 20.1.8
+            compiler-version: 20
+            libstdcxx-version: 16
             tags: [20.1.8, 20]
           - kind: clang
-            compiler-version: 19.1.7-r1
+            compiler-version: 19
+            libstdcxx-version: 16
             tags: [19.1.7, 19]
           - kind: clang
-            compiler-version: 18.1.8-r7
+            compiler-version: 18
+            libstdcxx-version: 14
             tags: [18.1.8, 18]
           - kind: clang
-            compiler-version: 17.0.6-r1
+            compiler-version: 17
+            libstdcxx-version: 13
             tags: [17.0.6, 17]
     name: "${{ matrix.compilers.kind }}-${{ matrix.compilers.compiler-version }} (arm64)"
     steps:
@@ -174,10 +209,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           build-args: |
-            BASE_IMAGE=${{ env.BASE_IMAGE }}
-            compiler_kind=${{ matrix.compilers.kind }}
             compiler_version=${{ matrix.compilers.compiler-version }}
+            libstdcxx_version=${{ matrix.compilers.libstdcxx-version }}
           file: Dockerfile.test
+          target: ${{ matrix.compilers.kind }}
           platforms: linux/arm64
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.DEBUG_NAME }}:${{ matrix.compilers.kind }}-${{ matrix.compilers.compiler-version }}-${{ github.run_id }}-arm64
@@ -189,10 +224,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           build-args: |
-            BASE_IMAGE=${{ env.BASE_IMAGE }}
-            compiler_kind=${{ matrix.compilers.kind }}
             compiler_version=${{ matrix.compilers.compiler-version }}
+            libstdcxx_version=${{ matrix.compilers.libstdcxx-version }}
           file: Dockerfile.test
+          target: ${{ matrix.compilers.kind }}
           platforms: linux/arm64
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.DEPLOY_NAME_PREFIX }}-${{ matrix.compilers.kind }},push-by-digest=true,name-canonical=true,push=true
           # https://github.com/docker/build-push-action/issues/894
@@ -223,6 +258,9 @@ jobs:
             compiler-version: 15.3.0
             tags: [15.3.0, 15]
           - kind: gcc
+            compiler-version: 14.4.0
+            tags: [14.4.0, 14]
+          - kind: gcc
             compiler-version: 13.5.0
             tags: [13.5.0, 13]
           - kind: gcc
@@ -232,22 +270,36 @@ jobs:
             compiler-version: 11.5.0
             tags: [11.5.0, 11]
           - kind: clang
-            compiler-version: 22.1.8
+            compiler-version: trunk
+            libstdcxx-version: 16
+            tags: [trunk]
+          - kind: clang
+            compiler-version: 23
+            libstdcxx-version: 16
+            tags: [23, latest]
+          - kind: clang
+            compiler-version: 22
+            libstdcxx-version: 16
             tags: [22.1.8, 22]
           - kind: clang
-            compiler-version: 21.1.8
+            compiler-version: 21
+            libstdcxx-version: 16
             tags: [21.1.8, 21]
           - kind: clang
-            compiler-version: 20.1.8
+            compiler-version: 20
+            libstdcxx-version: 16
             tags: [20.1.8, 20]
           - kind: clang
-            compiler-version: 19.1.7-r1
+            compiler-version: 19
+            libstdcxx-version: 16
             tags: [19.1.7, 19]
           - kind: clang
-            compiler-version: 18.1.8-r7
+            compiler-version: 18
+            libstdcxx-version: 14
             tags: [18.1.8, 18]
           - kind: clang
-            compiler-version: 17.0.6-r1
+            compiler-version: 17
+            libstdcxx-version: 13
             tags: [17.0.6, 17]
     name: "merge-${{ matrix.compilers.kind }}-${{ matrix.compilers.compiler-version }}"
     steps:
