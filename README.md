@@ -22,7 +22,7 @@ This project builds the following images intended for use by CI for Beman librar
   - `11`/`11.5.0`
 - `ghcr.io/bemanproject/infra-containers-clang`
   - `trunk` (rebuilt weekly)
-  - `latest`/`23`/`23.1.3`
+  - `latest`/`23` (rebuilt weekly from the release branch)
   - `22`/`22.1.8`
   - `21`/`21.1.8`
   - `20`/`20.1.8`
@@ -33,24 +33,52 @@ This project builds the following images intended for use by CI for Beman librar
 Along with the compiler version specified in the tag, these images contain CMake 4.4.3,
 vcpkg (at `VCPKG_ROOT`), and recent versions of ninja, git, gcovr, and jq.
 
+## Choosing a libstdc++ Version for Clang
+
+The Clang images contain libc++ and the libstdc++ versions of GCC 11 to 16. The default is
+libstdc++ 16, except for Clang 18 (14) and Clang 17 (13), which can't compile newer versions
+in every language mode. To use a different version, pass its directory to Clang with
+`--gcc-install-dir`, for example:
+
+```bash
+cmake -B build -S . -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_CXX_FLAGS="--gcc-install-dir=$(echo /opt/gcc/14/lib/gcc/*/*)"
+```
+
+This selects the headers and the files used for linking. At run time, programs always load
+the newest libstdc++, which is backwards compatible.
+
+## Known Issues
+
+Programs built with Clang 17's ThreadSanitizer crash at startup on systems with a high
+`vm.mmap_rnd_bits` setting. Run them with `setarch -R` to avoid this.
+
 ## Implementation Details
 
-The CI images are based on Gentoo Linux for the following reasons:
+The images are based on Ubuntu 26.04 and take each component from a source that publishes new
+versions quickly and keeps old ones available:
 
-- Its package repository has fast turnaround of new compiler and tool versions, allowing
-  us to ensure we can always provide up-to-date versions
-- It provides binary caching of packages, improving image build times relative to needing
-  to build everything from source
-- It gives us an pathway to start building compiler forks from source by editing ebuild
-  files
+- Clang 17 to 21 come from Ubuntu. Newer versions and trunk come from
+  [apt.llvm.org](https://apt.llvm.org), which packages snapshots of LLVM's branches.
+- GCC releases, and the libstdc++ versions in the Clang images, come from the
+  [Docker official images](https://hub.docker.com/_/gcc).
+- GCC trunk is built from source, by `Dockerfile.fromsource`. To build a fork instead, set
+  its `gcc_repository` and `gcc_ref` build arguments.
+- CMake comes from Kitware's release binaries.
+
+To build an image locally:
+
+```bash
+docker build -f Dockerfile.test --target gcc --build-arg compiler_version=16.2.0 .
+docker build -f Dockerfile.test --target clang --build-arg compiler_version=17 \
+  --build-arg libstdcxx_version=13 .
+```
 
 ## Adding Packages
 
 If these images are missing a tool that you need, either:
 
-- Submit a pull request adding an `emerge` command to `Dockerfile.test` and
-  `Dockerfile.fromsource` with the Gentoo package for that tool (preferred), or:
-- Install the tool inline in the CI job:
-  - `emerge-webrsync` to restore the package data that the image build process removes to
-    save space
-  - `emerge <your-package-name>` to install the tool itself.
+- Submit a pull request adding the Ubuntu package for that tool to `scripts/install-tools.sh`
+  (preferred), or:
+- Install the tool inline in the CI job with `apt-get update` and
+  `apt-get install -y <your-package-name>`.

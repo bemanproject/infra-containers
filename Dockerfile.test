@@ -1,64 +1,61 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-ARG BASE_IMAGE=gentoo/stage3:amd64-nomultilib-openrc
-FROM ${BASE_IMAGE}
+# Images with prebuilt compilers. Build with --target gcc or --target clang.
 
-ARG compiler_kind=clang
-ARG compiler_version=20.1.7
-RUN /bin/bash <<"EOF"
+# For gcc, an exact version, such as 16.2.0. For clang, a major version or trunk.
+ARG compiler_version=16.2.0
+
+FROM ubuntu:26.04 AS base
+ARG cmake_version=4.4.3
+COPY scripts/install-tools.sh /tmp/
+RUN /tmp/install-tools.sh ${cmake_version} && rm /tmp/install-tools.sh
+ENV VCPKG_ROOT=/opt/vcpkg
+
+# The Docker official image, without the languages that we don't need.
+FROM gcc:${compiler_version} AS gcc-official
+RUN cd /usr/local && rm -rf \
+    bin/*go bin/*gofmt bin/*gfortran bin/*-tmp \
+    lib64/go lib64/libgo.* lib64/libgobegin.a lib64/libgolibbegin.a lib64/libgfortran.* \
+    libexec/gcc/*/*/{go1,f951,cgo,vet,buildid,test2json} \
+    share/{info,locale,man}
+
+# The parts of each GCC that Clang needs in order to use its libstdc++.
+FROM ubuntu:26.04 AS libstdcxx
+RUN --mount=from=gcc:11,source=/usr/local,target=/mnt/11 \
+    --mount=from=gcc:12,source=/usr/local,target=/mnt/12 \
+    --mount=from=gcc:13,source=/usr/local,target=/mnt/13 \
+    --mount=from=gcc:14,source=/usr/local,target=/mnt/14 \
+    --mount=from=gcc:15,source=/usr/local,target=/mnt/15 \
+    --mount=from=gcc:16,source=/usr/local,target=/mnt/16 \
+    /bin/bash <<"EOF"
     set -eux
-    echo 'BINPKG_FORMAT="gpkg"' >> /etc/portage/make.conf
-    echo 'FEATURES="getbinpkg"' >> /etc/portage/make.conf
-    for i in 1 2 3; do emerge --sync && break; sleep 60; done
-    getuto
-    case $(uname -m) in
-        x86_64)   GENTOO_ARCH=amd64; GCC_TRIPLET=x86_64-pc-linux-gnu ;;
-        aarch64)  GENTOO_ARCH=arm64; GCC_TRIPLET=aarch64-unknown-linux-gnu ;;
-        *)        echo "Unsupported arch: $(uname -m)"; exit 1 ;;
-    esac
-    echo "ACCEPT_KEYWORDS=\"~${GENTOO_ARCH}\"" >> /etc/portage/make.conf
-    echo "=dev-build/cmake-4.4.3" >> /etc/portage/package.unmask
-    mkdir -p /etc/portage/package.accept_keywords
-    echo "dev-util/gcovr **" >> /etc/portage/package.accept_keywords/gcovr
-    emerge =dev-build/cmake-4.4.3
-    emerge dev-build/ninja
-    emerge dev-vcs/git
-    emerge dev-util/gcovr
-    emerge app-misc/jq
-    if [[ ${compiler_kind} == clang ]] ; then
-      use_params=''
-      case ${compiler_version%%.*} in
-        17)
-          emerge dev-lang/python:3.12
-          use_params=python_single_target_python3_12 ;;
-      esac
-      echo ">llvm-runtimes/openmp-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-core/llvm-common-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-runtimes/compiler-rt-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-runtimes/compiler-rt-sanitizers-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-core/llvm-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-core/llvmgold-${compiler_version%%\.*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-core/llvm-toolchain-symlinks-${compiler_version%%\.*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-core/clang-common-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-runtimes/clang-runtime-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-runtimes/libcxx-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      echo ">llvm-runtimes/libcxxabi-${compiler_version%%-r*}-r9999" >> /etc/portage/package.mask/llvm
-      USE="libcxx $use_params" emerge =llvm-core/clang-${compiler_version}
-      ln -s /usr/lib/llvm/${compiler_version%%.*}/bin/* /usr/local/bin/
-    elif [[ ${compiler_kind} == gcc ]] ; then
-      emerge --getbinpkgonly =sys-devel/gcc-${compiler_version}
-      eselect gcc set ${GCC_TRIPLET}-${compiler_version%%\.*}
-    else
-      exit 1
-    fi
-
-    emerge app-arch/zip app-arch/unzip net-misc/curl app-misc/ca-certificates
-    update-ca-certificates
-    git clone --depth 1 https://github.com/microsoft/vcpkg.git /opt/vcpkg
-    /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics
-    ln -sf /opt/vcpkg/vcpkg /usr/local/bin/vcpkg
-
-    rm -rf /var/db/repos/gentoo /var/cache/*
+    shopt -s nullglob
+    for version in 11 12 13 14 15 16; do
+        cd /mnt/${version}
+        mkdir -p /opt/gcc/${version}
+        cp -a --parents -t /opt/gcc/${version} \
+            include/c++ \
+            lib/gcc/*/*/{*.o,*.a,include} \
+            lib64/{libstdc++,libsupc++,libatomic,libgcc_s}*
+    done
 EOF
 
-ENV VCPKG_ROOT=/opt/vcpkg
+FROM base AS clang
+ARG compiler_version
+ARG libstdcxx_version=16
+COPY scripts/install-clang.sh scripts/configure-gcc-runtime.sh scripts/select-libstdcxx.sh \
+    scripts/smoke-test.sh /tmp/
+COPY --from=libstdcxx /opt/gcc /opt/gcc
+RUN /tmp/install-clang.sh ${compiler_version} \
+    && /tmp/configure-gcc-runtime.sh /opt/gcc/16/lib64 \
+    && /tmp/select-libstdcxx.sh ${libstdcxx_version} \
+    && /tmp/smoke-test.sh \
+    && rm /tmp/*.sh
+
+FROM base AS gcc
+COPY scripts/configure-gcc-runtime.sh scripts/smoke-test.sh /tmp/
+COPY --from=gcc-official /usr/local/ /usr/local/
+RUN ln -s gcc /usr/local/bin/cc \
+    && /tmp/configure-gcc-runtime.sh /usr/local/lib64 \
+    && /tmp/smoke-test.sh \
+    && rm /tmp/*.sh
