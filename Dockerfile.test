@@ -7,8 +7,8 @@ ARG compiler_version=16.2.0
 
 FROM ubuntu:26.04 AS base
 ARG cmake_version=4.4.3
-COPY scripts/install-tools.sh /tmp/
-RUN /tmp/install-tools.sh ${cmake_version} && rm /tmp/install-tools.sh
+COPY scripts/install-tools.sh scripts/retry.sh /tmp/
+RUN /tmp/install-tools.sh ${cmake_version} && rm /tmp/*.sh
 ENV VCPKG_ROOT=/opt/vcpkg
 
 # The Docker official image, without the languages that we don't need.
@@ -43,8 +43,8 @@ EOF
 FROM base AS clang
 ARG compiler_version
 ARG libstdcxx_version=16
-COPY scripts/install-clang.sh scripts/configure-gcc-runtime.sh scripts/select-libstdcxx.sh \
-    scripts/smoke-test.sh /tmp/
+COPY scripts/install-clang.sh scripts/configure-gcc-runtime.sh scripts/retry.sh \
+    scripts/select-libstdcxx.sh scripts/smoke-test.sh /tmp/
 COPY --from=libstdcxx /opt/gcc /opt/gcc
 RUN /tmp/install-clang.sh ${compiler_version} \
     && /tmp/configure-gcc-runtime.sh /opt/gcc/16/lib64 \

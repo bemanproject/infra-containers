@@ -3,7 +3,9 @@
 # Image with GCC trunk, built from source.
 
 FROM ubuntu:26.04 AS build
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+COPY scripts/retry.sh /usr/local/bin/
+RUN retry.sh apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive retry.sh apt-get install -y --no-install-recommends \
     bison ca-certificates flex g++ git libgmp-dev libmpc-dev libmpfr-dev libzstd-dev make \
     perl python3 zlib1g-dev
 ARG gcc_repository=https://github.com/gcc-mirror/gcc.git
@@ -12,7 +14,7 @@ ARG gcc_ref=master
 # libraries are built with the new compiler either way.
 RUN /bin/bash <<"EOF"
     set -eux
-    git clone --depth 1 --branch ${gcc_ref} ${gcc_repository} /src
+    retry.sh git clone --depth 1 --branch ${gcc_ref} ${gcc_repository} /src
     mkdir /build
     cd /build
     /src/configure --build=$(uname -m)-linux-gnu --prefix=/usr/local --disable-bootstrap \
@@ -24,10 +26,11 @@ EOF
 
 FROM ubuntu:26.04
 ARG cmake_version=4.4.3
-COPY scripts/install-tools.sh scripts/configure-gcc-runtime.sh scripts/smoke-test.sh /tmp/
+COPY scripts/install-tools.sh scripts/configure-gcc-runtime.sh scripts/retry.sh \
+    scripts/smoke-test.sh /tmp/
 RUN /tmp/install-tools.sh ${cmake_version} \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends libgmp10 libmpc3 libmpfr6 libzstd1 zlib1g \
+    && /tmp/retry.sh apt-get update --error-on=any \
+    && /tmp/retry.sh apt-get install -y --no-install-recommends libgmp10 libmpc3 libmpfr6 libzstd1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /install/usr/local/ /usr/local/
 RUN ln -s gcc /usr/local/bin/cc \
