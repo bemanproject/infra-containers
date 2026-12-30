@@ -15,6 +15,9 @@ apt-get install -y --no-install-recommends \
     libc6-dev libtool make ninja-build openssh-client patch perl pkg-config procps \
     python3 python3-venv rsync tzdata unzip wget xz-utils zip
 
+# GitHub runs the steps of container jobs with sh, and some workflows use Bash syntax there.
+ln -sf bash /bin/sh
+
 # Kitware's own binaries, so that a new CMake release can be used immediately.
 curl -fsSL --retry 3 \
     "https://github.com/Kitware/CMake/releases/download/v${cmake_version}/cmake-${cmake_version}-linux-$(uname -m).tar.gz" |
