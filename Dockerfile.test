@@ -55,7 +55,10 @@ RUN /tmp/install-clang.sh ${compiler_version} \
 FROM base AS gcc
 COPY scripts/configure-gcc-runtime.sh scripts/smoke-test.sh /tmp/
 COPY --from=gcc-official /usr/local/ /usr/local/
+# GCC has its own "fixed" copies of some system headers. The ones in the official
+# image come from Debian and don't match our glibc, so mkheaders regenerates them.
 RUN ln -s gcc /usr/local/bin/cc \
+    && /usr/local/libexec/gcc/*/*/install-tools/mkheaders \
     && /tmp/configure-gcc-runtime.sh /usr/local/lib64 \
     && /tmp/smoke-test.sh \
     && rm /tmp/*.sh

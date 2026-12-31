@@ -8,12 +8,21 @@ set -euxo pipefail
 
 dir=$(mktemp -d)
 cat > "${dir}/test.cpp" <<"EOF"
+#include <chrono>
+#include <condition_variable>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
 int main() {
+    // Timed waits fail to link if the compiler's headers don't match glibc.
+    std::timed_mutex            timed_mutex;
+    std::unique_lock            lock(timed_mutex, std::chrono::milliseconds(1));
+    std::condition_variable_any condition;
+    condition.wait_for(lock, std::chrono::milliseconds(1));
+
     std::string message;
     std::thread([&] { message = "compiler works"; }).join();
     try {
